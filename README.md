@@ -32,7 +32,7 @@ Open [sunbird.tools](https://sunbird.tools/) and pick your platform. The install
   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-linux.sh | sh
   ```
 
-- **macOS:** run the command below. It installs a separate Sunbird app that starts a re-signed copy of Discord Phoenix with the mod loaded, keeps the copy and loader up to date, and leaves Discord's own app untouched. The copy may ask you to sign in once. If banners or Dock badges are missing, open **System Settings → Notifications**, select **Discord Phoenix** (or **Sunbird** if listed), and turn on **Allow Notifications** and **Badge application icon**.
+- **macOS:** run the command below. It installs a separate Sunbird app that starts a re-signed copy of Discord Phoenix with the mod loaded, keeps the copy and loader up to date, and leaves Discord's own app untouched. Beside it goes **Sunbird (access gate only)**, the same no-plugin fallback as on Windows and Linux, which opens that copy past the access gate without the plugin runtime. The copy may ask you to sign in once. If banners or Dock badges are missing, open **System Settings → Notifications**, select **Discord Phoenix** (or **Sunbird** if listed), and turn on **Allow Notifications** and **Badge application icon**.
 
   ```sh
   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh
@@ -40,7 +40,7 @@ Open [sunbird.tools](https://sunbird.tools/) and pick your platform. The install
 
 After installing, open Discord through Sunbird and go to Settings → Sunbird. There you can toggle plugins, change their settings, install plugins from a URL or a file, edit their code, and open the JavaScript console. On desktop, `Ctrl+Shift+I` opens DevTools (`Cmd+Shift+I` on macOS).
 
-Like other client mods, Sunbird hooks client internals, and Phoenix is moving quickly while it is in alpha. If a new Discord build misbehaves, turn plugins off. On Windows and Linux, the no-plugin fallback starts Phoenix without the runtime until Sunbird catches up. When a Discord update gets ahead of Sunbird, the next start names the patch that failed and offers to download the matching build; if no build for that update exists yet, the fallback shortcut keeps Discord usable in the meantime.
+Like other client mods, Sunbird hooks client internals, and Phoenix is moving quickly while it is in alpha. If a new Discord build misbehaves, turn plugins off. On Windows, Linux and macOS, the no-plugin fallback starts Phoenix without the runtime until Sunbird catches up (open **Sunbird (access gate only)**, or run the launcher with `--gate-only`). When a Discord update gets ahead of Sunbird, the next start names the patch that failed and offers to download the matching build; if no build for that update exists yet, the fallback shortcut keeps Discord usable in the meantime.
 
 Desktop launchers check for a newer loader before they start Discord, and plugin updates are handled in Settings. To remove Sunbird on Windows, run `%LOCALAPPDATA%\Sunbird\sunbird.exe --uninstall`. On Linux or macOS, run the install command for your platform with `sh -s -- --uninstall` at the end. On mobile, remove the Sunbird app as you would any other app.
 

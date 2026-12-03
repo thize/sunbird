@@ -4,6 +4,11 @@
 # loader inserted. Discord's own app stays untouched, so its updates never undo
 # Sunbird, and the copy is rebuilt whenever Discord changes.
 #
+# Beside it goes "Sunbird (access gate only).app", the macOS counterpart of the
+# no-plugin fallback shortcut on Windows and Linux. It opens the same launcher
+# with --gate-only, which starts Phoenix past the access gate without the
+# plugin runtime, for builds the runtime has not caught up with yet.
+#
 #   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh
 #   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- "/path/to/Discord Phoenix.app"
 #   curl -fsSL https://assets.sunbird.tools/plugins/sunbird-macos.sh | sh -s -- --uninstall
@@ -37,11 +42,14 @@ elif [ -w /Applications ]; then
 else
    app="$HOME/Applications/Sunbird.app"
 fi
+# The no-plugin entry lives beside Sunbird.app, so it follows the same folder.
+gate_app="${app%/*}/Sunbird (access gate only).app"
 bundle_id=com.discord.DesktopGpui
 
 if [ "${1:-}" = --uninstall ]; then
    # The login item Sunbird's settings add (`crates/ui-desktop/src/macos.rs`).
-   rm -rf "$home" /Applications/Sunbird.app "$HOME/Applications/Sunbird.app" \
+   rm -rf "$home" /Applications/Sunbird.app "/Applications/Sunbird (access gate only).app" \
+      "$HOME/Applications/Sunbird.app" "$HOME/Applications/Sunbird (access gate only).app" \
       "$HOME/Library/LaunchAgents/tools.sunbird.launcher.plist"
    echo "Sunbird is uninstalled. Discord itself was not changed."
    exit 0
@@ -120,10 +128,12 @@ echo "Using Discord Phoenix at $discord"
 q() { printf "'%s'" "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
 
 # An earlier install may have used the other folder.
-for other in /Applications/Sunbird.app "$HOME/Applications/Sunbird.app"; do
-   [ -n "$launcher_only" ] || [ "$other" = "$app" ] || rm -rf "$other"
+for other in /Applications "$HOME/Applications"; do
+   [ -n "$launcher_only" ] || [ "$other" = "${app%/*}" ] ||
+      rm -rf "$other/Sunbird.app" "$other/Sunbird (access gate only).app"
 done
-mkdir -p "$home" "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$home" "$app/Contents/MacOS" "$app/Contents/Resources" \
+   "$gate_app/Contents/MacOS" "$gate_app/Contents/Resources"
 
 # The launcher brings the loader up to the site's version and the copy up to
 # Discord's before each start, and keeps what it has when offline. Each run
@@ -136,7 +146,23 @@ home=$(q "$home")
 site=$(q "$site")
 discord=$(q "$discord")
 app=$(q "$app")
+gate_app=$(q "$gate_app")
 copy="\$home/Sunbird.app"
+# --gate-only is the command-line form of "Sunbird (access gate only).app",
+# which sets SUNBIRD_GATE_ONLY itself. The loader reads it and opens the access
+# gate alone, so the runtime never runs. Dropped from \$@ here: open --env
+# carries it to the copy instead, and the self-update re-exec puts it back.
+gate_only=
+n=\$#
+while [ "\$n" -gt 0 ]; do
+   arg=\$1
+   shift
+   case \$arg in
+      --gate-only | --no-runtime) gate_only=1 ;;
+      *) set -- "\$@" "\$arg" ;;
+   esac
+   n=\$((n - 1))
+done
 # Intel Macs, and Apple silicon running Discord's Intel build under Rosetta,
 # load the x86_64 loader.
 arch=arm64
@@ -179,7 +205,8 @@ if [ -n "\$crc" ] && [ "\${1:-}" != --update ] && [ -z "\${SUNBIRD_SELF_UPDATED:
       [ "\$(head -c 9 "\$tmp")" = '#!/bin/sh' ] && [ "\$(crc32 "\$tmp")" = "\$crc" ] &&
       SUNBIRD_SITE=\$site sh "\$tmp" --launcher-only "\$discord" >/dev/null 2>&1; then
       rm -f "\$tmp"
-      exec env SUNBIRD_SELF_UPDATED=1 "\$app/Contents/MacOS/sunbird" "\$@"
+      exec env SUNBIRD_SELF_UPDATED=1 "\$app/Contents/MacOS/sunbird" \
+         \${gate_only:+--gate-only} "\$@"
    fi
    rm -f "\$tmp"
 fi
@@ -187,7 +214,7 @@ unset SUNBIRD_SELF_UPDATED
 if [ -n "\$version" ] && { ! loader_fits || [ "\$version" != "\$(cat "\$home/version" 2>/dev/null)" ]; }; then
    # dyld refuses to start Discord when the inserted library isn't one, so a
    # captive portal's page must never replace it.
-   want=\$(printf '%s\\n' "\$manifest" | sed -n 's/.*"libphoenix-macos-\$arch.dylib": *\([0-9]*\).*/\1/p')
+   want=\$(printf '%s\\n' "\$manifest" | sed -n "s/.*\\"libphoenix-macos-\$arch.dylib\\": *\\([0-9]*\\).*/\\1/p")
    tmp=\$(mktemp "\$home/libphoenix.dylib.XXXXXX")
    if fetch --max-time 60 -o "\$tmp" "\$site/plugins/libphoenix-macos-\$arch.dylib" &&
       [ -n "\$want" ] && [ "\$(crc32 "\$tmp")" = "\$want" ]; then
@@ -306,6 +333,13 @@ if [ -n "\$pids" ] && [ -z "\$sunbird" ]; then
       sleep 0.5
    done
 fi
+if [ -n "\$gate_only" ]; then
+   # SUNBIRD points Discord's own relaunch at this entry, so a restart stays in
+   # gate-only mode; the settings autostart falls back to the normal app, which
+   # has Contents/MacOS/sunbird.
+   exec /usr/bin/open --env SUNBIRD_GATE_ONLY=1 --env SUNBIRD="\$gate_app" \
+      -a "\$copy" --args "\$@"
+fi
 exec /usr/bin/open -a "\$copy" --args "\$@"
 EOF
 chmod +x "$app/Contents/MacOS/sunbird.new"
@@ -377,6 +411,42 @@ EOF
 /usr/bin/codesign --force --sign - "$app" >/dev/null 2>&1 || true
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app" 2>/dev/null || true
 
+# The "access gate only" entry: a Dock/Finder app that runs the launcher with
+# SUNBIRD_GATE_ONLY set. It goes through the environment rather than a flag so
+# the site can keep updating Sunbird.app's launcher without this entry losing
+# gate mode; open passes the launcher's environment on to the copy.
+cat >"$gate_app/Contents/MacOS/sunbird-gate" <<EOF
+#!/bin/sh
+# The macOS counterpart of the Windows and Linux no-plugin shortcuts: the same
+# launcher and copy, past the access gate without the plugin runtime. SUNBIRD
+# points Discord's own relaunch back here.
+exec /usr/bin/env SUNBIRD_GATE_ONLY=1 SUNBIRD=$(q "$gate_app") \\
+   $(q "$app/Contents/MacOS/sunbird") "\$@"
+EOF
+chmod +x "$gate_app/Contents/MacOS/sunbird-gate"
+if [ -f "$home/Sunbird.icns" ]; then
+   cp "$home/Sunbird.icns" "$gate_app/Contents/Resources/Sunbird.icns"
+fi
+cat >"$gate_app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+   <key>CFBundleExecutable</key><string>sunbird-gate</string>
+   <key>CFBundleIdentifier</key><string>tools.sunbird.launcher.gate-only</string>
+   <key>CFBundleName</key><string>Sunbird (access gate only)</string>
+   <key>CFBundleDisplayName</key><string>Sunbird (access gate only)</string>
+   <key>CFBundleIconFile</key><string>Sunbird</string>
+   <key>CFBundlePackageType</key><string>APPL</string>
+   <key>CFBundleShortVersionString</key><string>1.0</string>
+   <key>LSMinimumSystemVersion</key><string>13.0</string>
+   <key>LSUIElement</key><true/>
+</dict>
+</plist>
+EOF
+/usr/bin/codesign --force --sign - "$gate_app" >/dev/null 2>&1 || true
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$gate_app" 2>/dev/null || true
+
 if [ -n "$launcher_only" ] && [ -f "$home/libphoenix.dylib" ]; then
    echo "Sunbird's launcher is refreshed."
    exit 0
@@ -388,6 +458,8 @@ rm -f "$home/version"
 "$app/Contents/MacOS/sunbird" --update
 if [ -f "$home/libphoenix.dylib" ]; then
    echo "Sunbird is installed at $app. Quit Discord, then open Sunbird from there or Spotlight."
+   echo "\"Sunbird (access gate only)\" is installed beside it: it opens the same copy past"
+   echo "the access gate without plugins, for Discord builds the runtime does not know yet."
 else
    echo "Installed, but downloading Sunbird failed. It will retry each time you open it." >&2
 fi
